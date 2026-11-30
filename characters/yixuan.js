@@ -49,7 +49,7 @@ function yiRotation(c,stunFinisher){
   const ju=teammateSlot(c,'jufufu');
   const [chainFinal,ultFinal]=juPotential[ju?c.potential:0]??juPotential[0];
   const countOf=type=>c.counts[yiSkills.findIndex(s=>s.type===type)]??0;
-  const freeUltimate=c.w>=6 && countOf('ult')>0?1:0;
+  const freeUltimate=c.w>=6 && c.yiFreeUltimate!==false && countOf('ult')>0?1:0;
   const technicalUltimate=countOf('adrenalineUlt')+freeUltimate;
   const chargeCasts=countOf('charge');
   const meditation=c.w>=4 && chargeCasts?Math.min(2,countOf('ult')+technicalUltimate):0;

@@ -55,7 +55,9 @@ function renderLeadBuffs(c,build){
     if(text)lines.push('<li><b>'+label+'</b> · '+text+'</li>');
   }
   if(sharp)lines.push('<li><b>暴伤折算</b> · 初始暴击伤害的 35% 转为暴击率。</li>');
-  if(sun && c.w>=2)lines.push('<li><b>二影烬痕</b> · 积攒率 '+(c.markMode==='add'?'+35 个百分点':'×1.35')+'。</li>');
+  if(sun && c.w>=1)lines.push('<li><b>一影追招</b> · 首套非失衡连招追加聚锋 → 焚夜·曦生 → 燃灯·永昼之炬，整轴各追加一次。</li>');
+  if(sun && c.w>=2)lines.push('<li><b>二影烬痕</b> · 烬痕积攒量 ×1.35。</li>');
+  if(sun && c.w>=4)lines.push('<li><b>四影烬痕</b> · 聚锋后的首次永昼之炬按原积攒量 ×2 结算。</li>');
   if(isAnby(c) && c.anbyMarked && activeRows.some(row=>row.aftershock))
     lines.push('<li><b>银星目标</b> · 将自身战斗暴伤的 '+(c.anbyPotential>=1?35:30)+'% 额外计入追加攻击暴伤。</li>');
   el('leadBuffSummary').innerHTML=lines.length?'<ul>'+lines.join('')+'</ul>':'当前配置无自身增益。';
@@ -274,8 +276,13 @@ document.getElementById('anbyNotes').innerHTML=`<p>零号·安比按 Lv.60、核
 <p>资料来源见 <a href="https://zzz.gachabase.net/agents/1381/soldier-0-anby/beta?lang=chs">零号·安比</a>、<a href="https://zzz.gachabase.net/w-engines/14138/severed-innocence/beta?lang=chs">牺牲洁纯</a>、<a href="https://zzz.gachabase.net/drive-discs/beta?lang=chs">驱动盘</a>。</p>`;
 
 function renderUltimateExample(c,b){
-  const index=b.rows.findIndex(row=>row.ultimate);
-  const row=b.rows[index], d=row.display, natural=row.natural;
+  const row=b.rows.find(skill=>skill.ultimate);
+  if(!row){
+    el('ultimateExample').textContent='当前轴未释放「此愿，重塑万象」。';
+    return;
+  }
+  const d=row.display, natural=row.natural, skill=skills[row.skillIndex], index=row.overrideIndex;
+  const stunned=row.stunned;
   const sources=b.buffSources, assault=c.assault;
   const num=x=>x.toLocaleString('zh-CN',{maximumFractionDigits:4});
   const percent=x=>num(100*x)+'%';
@@ -297,11 +304,11 @@ function renderUltimateExample(c,b){
   const fixedDef=[['三号位',184],['自定义固定防御',c.customFlatDef]];
   const battleDef=[...sources.teamDef,[name+'触发',b.weaponCombatDef]];
   add('战斗防御力',num(b.combatDef),'基础防御 441'+(weaponBaseDef?' ＋ '+weaponBaseDef+'（'+name+'）':'')+'。百分比加成合计 '+percent(sum(defSources))+'（'+list(defSources)+'），固定值来自'+list(fixedDef,num)+'。初始防御 '+num(b.initial)+' × '+num(1+assault.def)+'（危局防御）'+(list(battleDef,num)?'，再加'+list(battleDef,num):'')+'。');
-  add('招式倍率',percent(d.coefficient),'挽昼终结技 Lv.'+upgradeLevel(c.w)+'，倍率为 '+percent(skills[index].base/10000)+' ＋ '+(upgradeLevel(c.w)-1)+' × '+percent(skills[index].step/10000)+'。','coefficient',natural.mult,percent);
+  add('招式倍率',percent(d.coefficient),'挽昼终结技 Lv.'+upgradeLevel(c.w)+'，倍率为 '+percent(skill.base/10000)+' ＋ '+(upgradeLevel(c.w)-1)+' × '+percent(skill.step/10000)+'。','coefficient',natural.mult,percent);
   const general=[...sources.general,['挽昼 · 五号位火伤',five==='fire'?.30:0],weaponDamageSource(b,row)];
   add('通用与火属性',times(d.generic),'基础 1，'+list(general)+'。','generic',d.autoGeneric+b.weaponRateDamage);
-  const skill=[['橘福福 · 虎啸终结技',natural.category],['危局 · 失衡终结技',c.stun?assault.stunFinisher:0]];
-  add('终结技增伤',percent(d.skill),(list(skill)||'当前无终结技专项增伤')+'。与通用倍率相加，本招增伤区合计 '+times(d.generic+d.skill)+'。','skill',sum(skill),percent);
+  const ultimateBonuses=[['橘福福 · 虎啸终结技',natural.category],['危局 · 失衡终结技',stunned?assault.stunFinisher:0]];
+  add('终结技增伤',percent(d.skill),(list(ultimateBonuses)||'当前无终结技专项增伤')+'。与通用倍率相加，本招增伤区合计 '+times(d.generic+d.skill)+'。','skill',sum(ultimateBonuses),percent);
   const sharp=[...sources.sharp,[name,row.weaponModifiers?.sharp??0]];
   add('锐化增伤',times(d.sharp),'基础 1，'+list(sharp)+'。','sharp',1+sum(sharp));
   add('最终伤害',times(d.final),natural.final===1?'当前无终结技最终增伤。':'橘福福 · 潜能「侠肝义胆」使终结技最终伤害 '+signed(natural.final-1,percent)+'。','final',natural.final);
@@ -317,13 +324,13 @@ function renderUltimateExample(c,b){
   add('敌方防御',times(d.defense),'敌防 '+num(c.enemy)+'；无视防御／减防 '+percent(b.ignore)+'（'+list(sources.ignore)+'）；穿透率 '+percent(b.penRate)+(list(pen)?'（'+list(pen)+'）':'')+'；固定穿透 '+num(flat)+'（副词条 '+flatPen+' × 9'+(c.extraFlatPen?'，额外 '+num(c.extraFlatPen):'')+'）。有效敌防 '+num(effectiveDef)+'，倍率 = 794 ÷ (794 ＋ 有效敌防)。','defense',row.automaticDefense);
   const resistance=c.res/100-sum(sources.resDown);
   add('火抗',times(d.resist),'敌方基础火抗 '+percent(c.res/100)+'，减抗／无视抗性合计 '+percent(sum(sources.resDown))+(sources.resDown.length?'（'+list(sources.resDown)+'）':'')+'。有效火抗 '+percent(resistance)+'，倍率 = 1 − 有效火抗。','resist',1-resistance);
-  const stunBase=c.stun?c.vuln/100:1;
-  const stunSources=c.stun?[...sources.stun,...sources.stunAlways]:sources.stunAlways;
-  add('失衡',times(d.stun),(c.stun?'敌方基础失衡倍率 ':'敌人未失衡，基础倍率 ')+percent(stunBase)+
+  const stunBase=stunned?c.vuln/100:1;
+  const stunSources=stunned?[...sources.stun,...sources.stunAlways]:sources.stunAlways;
+  add('失衡',times(d.stun),(stunned?'敌方基础失衡倍率 ':'敌人未失衡，基础倍率 ')+percent(stunBase)+
     (stunSources.length?'，另加'+list(stunSources):'')+'。','stun',stunBase+sum(stunSources));
   const ownExtra=row.ultimate && c.w>=6?row.accrued*.8:0;
-  const markFormula=c.w<2?'':c.markMode==='add'?' ＋ 35 个百分点（二影加算假设）':' × 1.35（二影）';
-  add('烬痕积攒率',percent(d.mark),'挽昼核心 '+percent(natural.mark)+markFormula+'。'+(natural.boosted?'本次命中四影指定的首次引爆，额外积攒 '+percent(natural.firstBonus)+' 的单次直伤。':''),'mark',natural.autoMarkRate,percent);
+  const markFormula=c.w<2?'':' × 1.35（二影）';
+  add('烬痕积攒率',percent(d.mark),'挽昼核心 '+percent(natural.mark)+markFormula+'。'+(natural.boosted?'首次永昼之炬触发四影，额外积攒 '+percent(natural.firstBonus)+' 的单次直伤。':''),'mark',natural.autoMarkRate,percent);
   const equation=[b.combatDef,d.coefficient,d.generic+d.skill,d.sharp,d.final,d.received,d.crit,d.defense,d.resist,d.stun].map(num).join(' × ');
   const team=['挽昼 '+c.w+' 影 · '+name+' '+c.wr+' 星'];
   for(const slot of teammateSlots){
@@ -335,7 +342,7 @@ function renderUltimateExample(c,b){
       ' · '+teammateEngine[1]+(c[slot+'e'] || id==='jufufu'?' '+c[slot+'r']+' 星':''));
   }
   const release=row.count?'此前存入 '+num(row.mark-row.accrued-ownExtra)+' ＋ 本招积攒 '+num(row.accrued)+(c.w>=6?' ＋ 六影额外结算 '+num(ownExtra):'')+' = 烬灭 '+num(row.mark)+'。':'当前释放 0 次，本行直伤、积攒和引爆均为 0。';
-  el('ultimateExample').innerHTML='<p>'+team.join(' / ')+' · '+fourSet+' 4 ＋ '+twoPieceNames[c.two]+' 2</p><div class="factor-table"><table><thead><tr><th>乘区或输入</th><th>本招采用值</th><th>来源与计算</th></tr></thead><tbody>'+fields.join('')+'</tbody></table></div><p class="worked-result"><b>单次期望直伤 '+fmt(row.unit)+'</b><br>'+equation+' ≈ '+num(row.unit)+'</p><p>本轮释放 '+row.count+' 次，直伤共 '+num(row.direct)+'。'+release+'</p>';
+  el('ultimateExample').innerHTML='<p>'+team.join(' / ')+' · '+fourSet+' 4 ＋ '+twoPieceNames[c.two]+' 2 · '+sunbringerPhaseLabels[row.phase]+'</p><div class="factor-table"><table><thead><tr><th>乘区或输入</th><th>本招采用值</th><th>来源与计算</th></tr></thead><tbody>'+fields.join('')+'</tbody></table></div><p class="worked-result"><b>单次期望直伤 '+fmt(row.unit)+'</b><br>'+equation+' ≈ '+num(row.unit)+'</p><p>此阶段共释放 '+row.count+' 次，直伤共 '+num(row.direct)+'。'+release+'</p>';
 }
 
 const expandedRotationNote={

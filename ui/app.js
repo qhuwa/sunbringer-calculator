@@ -116,6 +116,19 @@ el('cards').innerHTML=`<div class="card team-card team-card-lead"><span class="l
   </div></details>
   <details class="team-details"><summary>自身增益</summary><div id="leadBuffSummary" class="team-buffs"></div></details></div>`+teammateSlots.map(teammateCard).join('');
 const teammateBuilds={}, leadWeaponRanks={};
+const fourStunTeammates=new Set(['jufufu','norma','roxy','koleda']);
+function sunAxisOwner(){
+  const characters=teammateSlots.map(slot=>el(slot+'char').value);
+  return characters.find(id=>fourStunTeammates.has(id))??characters.find(id=>agentRole(teammateChoices[id])==='击破')??
+    characters.find(id=>id!=='air')??'air';
+}
+function syncSunAxis(){
+  if(main!=='sunbringer')return;
+  const owner=sunAxisOwner(), saved=teammateBuilds[owner]?.sunAxis;
+  el('sunAxis').value=Object.hasOwn(sunbringerAxisLabels,saved)?saved:fourStunTeammates.has(owner)?'four':'three';
+  el('sunAxisBinding').textContent=owner==='air'?'空队友配置单独保存。':'随'+teammateChoices[owner].name+'保存。';
+  el('customSunAxisStatus').textContent='';
+}
 // Ju Fufu's zero-ID option is an actual W-Engine. Other zero-ID options are placeholders.
 const hasEngineRank=(character,engine)=>engine!==0 || character==='jufufu';
 function savedEngineRank(character,engine){
@@ -177,14 +190,53 @@ const multiplierFields=['coefficient','generic','skill','final','received','shar
 const activeMultiplierFields=()=>multiplierFields.filter(f=>(f!=='sharp' || usesSharp({main})) &&
   (f!=='sheer' || usesRupture({main})) && (f!=='mark' || main==='sunbringer') && (!['anomaly','anomalyBonus'].includes(f) || main==='miyabi'));
 let overrides=[];
-function buildRotation(){
-  const roster=activeSkills(), normal=main!=='sunbringer';
-  const firstOptional=roster.findIndex(s=>!s.defaultCount && !s.automatic);
-  overrides=roster.map(()=>({}));
-  el('rows').innerHTML=roster.map((s,i)=>`${i===firstOptional?`<tr class="skill-group"><th colspan="${normal?5:7}" scope="colgroup">补充招式 · 默认 0 次</th></tr>`:''}<tr><td id="skillName${i}">${s.name}</td><td id="m${i}"></td><td>${s.automatic?`<output id="n${i}">0</output>`:`<input aria-label="${s.name}次数" type="number" id="n${i}" value="${s.defaultCount??0}" step="${s.countStep??1}" min="0" max="99"><small id="extraCast${i}" class="extra-cast" hidden></small>`}</td><td id="d${i}"></td><td id="stored${i}" ${normal?'hidden':''}></td><td id="a${i}" ${normal?'hidden':''}></td><td id="share${i}"></td></tr>`).join('');
+const defaultBurstCount=skill=>main==='sunbringer'?sunbringerPhaseDefaults.stun[skill.name]??0:skill.defaultCount??0;
+const defaultOutsideCount=skill=>sunbringerPhaseDefaults.outside[skill.name]??0;
+const defaultOutsideTotal=skill=>String(sunbringerOutsideTotalDefaults[skill.name]??'');
+const sunCountInputs={count:'n',outsideCount:'o',stunTotal:'tn',outsideTotal:'to'};
+const validNumber=input=>input.checkValidity() && (input.value!=='' || input.hasAttribute('data-total-casts'));
+const sunCountValues=i=>Object.fromEntries(Object.entries(sunCountInputs).map(([field,prefix])=>[field,el(prefix+i).value]));
+const sunTotalValue=(prefix,i)=>el(prefix+i).value===''?null:el(prefix+i).valueAsNumber;
+function syncTotalCount(input){
+  const perSet=el(input.dataset.totalCasts);
+  perSet.disabled=input.value!=='' && input.checkValidity();
+  perSet.title=perSet.disabled?'整轴总次数已填写':'';
 }
-el('notes').innerHTML=`<p>按 Lv.60 代理人、Lv.60 音擎、核心技 F、基础技能 Lv.12 计算。影画三、五各提升两级。默认按招式明细从上到下结算。默认轮转中毁伤 3 次，不灭热忱 2 次，其余已启用招式各 1 次。下方补充招式默认 0 次，「斩棘」和「执旌」的一至四段可分别计次。「以挽昼之名」和「筑万众之梦」依次在两段终结技之前释放。消耗残痕触发的毁伤统一在「毁伤」行填写次数。毁伤沿用普攻技能等级，每消耗一层残痕触发一次。单次倍率为 80.5% ＋ (普攻等级 − 1) × 7.4%。同一招式多次发动时，表中直伤、烬痕和烬灭均为该行合计。</p>
-<p>轮转按表中次序累计。¹「烬灭扣血」列记在引爆招式上，包含此前储存的烬痕。聚锋、长暗终焉、永昼之炬和两段终结技按实际伤害的 60% 积攒，毁伤为 40%。二影令其余招式按 30% 积攒。默认将各招式积攒量乘 1.35，四影指定的首次引爆改为乘 2。若选择加算假设，各招积攒率加 35 个百分点，该次四影引爆再加 65 个百分点。四影可指定给聚锋后的永昼之炬或第二段终结技。六影另结算第二段终结技自身所积攒烬痕的 80%。未引爆的烬痕不计入总伤害。</p>
+function restoreSunCounts(i,skill,row){
+  const previousCounterDefault=skill.name==='反制支援：希望堡垒' && row?.outsideTotal===undefined && row?.outsideCount==='1';
+  const outsideCount=previousCounterDefault?String(defaultOutsideCount(skill)):row?.outsideCount;
+  const outsideTotal=row?.outsideTotal??(row?.outsideCount===undefined || previousCounterDefault?defaultOutsideTotal(skill):'');
+  const values={count:row?.count??String(defaultBurstCount(skill)),outsideCount:outsideCount??String(defaultOutsideCount(skill)),
+    stunTotal:row?.stunTotal??'',outsideTotal};
+  for(const [field,prefix] of Object.entries(sunCountInputs))restoreControl(el(prefix+i),values[field]);
+  syncTotalCount(el('tn'+i));
+  syncTotalCount(el('to'+i));
+}
+const freshOverrides=()=>Array.from({length:activeSkills().length*(main==='sunbringer'?3:2)},()=>({}));
+const leadUsesCustomAxis=()=>main!=='sunbringer' && el('stun').value==='mixed';
+const savedCustomAxis=()=>main==='sunbringer'?teammateBuilds[sunAxisOwner()]?.customSunRotation:leadProfiles[main]?.customRotation;
+function buildRotation(){
+  const roster=activeSkills(), sun=main==='sunbringer';
+  const entries=roster.map((skill,i)=>({skill,i,optional:!skill.automatic && !defaultBurstCount(skill) && !(sun && (defaultOutsideCount(skill) || defaultOutsideTotal(skill)))}));
+  if(sun)entries.sort((a,b)=>Number(a.optional)-Number(b.optional));
+  const firstOptional=entries.findIndex(entry=>entry.optional);
+  overrides=freshOverrides();
+  el('rows').innerHTML=entries.map(({skill:s,i},position)=>{
+    const group=position===firstOptional?`<tr class="skill-group"><th colspan="${sun?8:5}" scope="colgroup">补充招式 · 默认 0 次</th></tr>`:'';
+    const count=s.automatic?`<output id="n${i}">0</output>`:
+      `<input aria-label="${s.name}${sun?'每套失衡':''}次数" type="number" id="n${i}" value="${defaultBurstCount(s)}" step="${s.countStep??1}" min="0" max="99"><small id="extraCast${i}" class="extra-cast" hidden></small>`;
+    const totalCell=(prefix,label,value='')=>`<td><input class="rotation-total" type="number" id="t${prefix}${i}" data-total-casts="${prefix}${i}" aria-label="${s.name}${label}" value="${value}" placeholder="0" min="0" max="999" step="1"></td>`;
+    const outside=s.automatic?`<output id="o${i}">0</output>`:
+      `<input aria-label="${s.name}非失衡次数" type="number" id="o${i}" value="0" step="${s.countStep??1}" min="0" max="99" disabled><small id="outsideExtra${i}" class="extra-cast" hidden></small>`;
+    const phases=sun?`${totalCell('n','总失衡次数')}<td><input aria-label="${s.name}每套非失衡次数" type="number" id="o${i}" value="${defaultOutsideCount(s)}" step="1" min="0" max="99"><small id="outsideExtra${i}" class="extra-cast" hidden></small></td>${totalCell('o','总非失衡释放次数',defaultOutsideTotal(s))}`:
+      `<td data-outside-count hidden>${outside}</td>`;
+    return `${group}<tr><td id="skillName${i}">${s.name}</td><td id="m${i}"></td><td>${count}</td>${phases}<td id="d${i}"></td><td id="share${i}"></td></tr>`;
+  }).join('');
+  if(sun)el('rows').querySelectorAll('[data-total-casts]').forEach(syncTotalCount);
+}
+el('sunbringerDataRevision').textContent=sunbringerRevision;
+el('notes').innerHTML=`<p>按 Lv.60 代理人、Lv.60 音擎、核心技 F、基础技能 Lv.12 计算。影画三、五各提升两级。每轮先结算非失衡连招，再结算爆发。每套非失衡施放 2 次不灭热忱和 1 次曦生。首套在曦生之前接希望堡垒和「灯塔，立于苍穹」各 1 次。后三套在曦生之后依次接聚锋、长暗终焉和永昼之炬。一影在首套常规非失衡连招追加聚锋 → 曦生 → 永昼之炬。队友追加的连携技在该套末尾结算。默认失衡爆发按毁伤、聚锋、长暗终焉、曦生、两种连携、两段终结技的顺序结算。三失衡轴的第四套按非失衡结算，招式为毁伤、聚锋、长暗终焉、曦生和一次永昼之炬。「斩棘」和「执旌」的一至四段可分别计次。毁伤沿用普攻技能等级，每消耗一层残痕触发一次，单次倍率为 80.5% ＋ (普攻等级 − 1) × 7.4%。</p>
+<p>引爆招式结算烬灭，包含跨阶段储存的烬痕。聚锋、长暗终焉、永昼之炬和两段终结技按实际伤害的 60% 积攒，毁伤为 40%。二影令其余招式按 30% 积攒，并使各招式的烬痕积攒量 ×1.35，三类积攒率分别为 81%、54%、40.5%。四影将聚锋后的首次永昼之炬改为按原积攒量 ×2 结算。六影另结算第二段终结技自身所积攒烬痕的 80%。未引爆的烬痕只显示在积攒量里。<a href="https://www.miyoushe.com/bh2/article/79842548" target="_blank" rel="noopener">创作体验服攻略 · 影画提升参考</a></p>
 <p>期望直伤 = 战斗防御力 × 招式倍率 ×（通用倍率 ＋ 招式增伤）× 锐化倍率 × 最终倍率 × 关卡受伤倍率 × 期望锐暴倍率 × 防御区 × 火抗区 × 失衡倍率。挽昼和蜃炎梦火分别提供 441 和 446 基础防御，武器另加 48% 防御。基础锐暴伤害为 150%，当前生效的加成见上方算例。初始暴伤的 35% 转为暴击率，虎啸的战斗中暴伤不计入此转换。设 M = 1 ＋ 锐暴伤害，单暴乘 M，二次锐暴成功乘 M²。暴击率 100% 至 200% 时，二次锐暴概率为暴击率超出 100% 的部分；达到 200% 时，每次均乘 M²。</p>
 <p>防御区 = 794 ÷ [794 ＋ max(0, 敌防 × (1 − 无视防御) × (1 − 穿透率) − 穿透值)]。火抗区倍率 = 1 − 有效火抗。有效火抗为敌方基础火抗扣除减抗和无视火抗后的数值。例如基础火抗 −20%，挽昼一影再无视 15 个百分点，火抗区倍率为 1.35。敌防 953、火抗 0%、失衡 150% 是可改的示例目标。锐化增伤独立相乘，即 (1 ＋ 通用、火属性及招式增伤之和) × (1 ＋ 锐化增伤之和)。</p>
 <p>极昼及当前队伍满足条件的状态和套装按全程覆盖计算。知更鸟装备雪兔时三层为 18%。击破队友默认使用赤翼夜曲，触发后为队伍提供 8% 锐化增伤，同队只计一次。两件炎狱为 10% 火伤。橘福福的潜能默认 VI 阶，可单独调整。虎啸下「侠肝义胆」的连携和终结最终倍率独立相乘，两段终结分别生效，烬痕按增幅后的直伤积攒。橘福福额外能力关闭，一影的 35 个百分点失衡易伤单独生效。福虓炉炉与星韵流彩按两层。燃狱齿轮影响击破效率，本页仅统计给定状态下的挽昼输出。</p>
@@ -196,7 +248,7 @@ el('notes').innerHTML=`<p>按 Lv.60 代理人、Lv.60 音擎、核心技 F、基
 <p>任一队友位可选「空气」。只有队伍中有击破或防护队友时，本页才计入挽昼「众愿一心」的 25% 锐暴伤害。队友可切换为洛克茜、诺姆或丽娜。洛克茜按火浸染、风化及专武满覆盖计算，计入锐暴伤害、普通增伤与失衡易伤。诺姆与挽昼同阵营，技术鸿沟与首席跟班按满层计算。丽娜默认觉醒 VI 阶，觉醒前自身穿透率可改。按人偶在场、挽昼位于人偶附近计算。II 至 VI 阶增加丽娜自身穿透率 1.6 个百分点，并按各阶系数为队友提供防御力，上限 468 点。1 影的 130% 按技能归属应用于核心被动的穿透率共享。啜泣摇篮按满层普通增伤计算，与火属性和招式增伤相加。<a href="https://zzz.gachabase.net/agents/1211/rina/beta?lang=chs#potential">丽娜潜能与影画说明</a>。防护队友装备雪兔四件时，按队伍配置中所选层数覆盖本轮。对应角色的专属音擎星级仍可单独调节，未装备专属音擎时不计该专属效果。</p>
 <p>潘引壶气绝、琉音二影、妮可聚宝箱等角色对目标造成的伤害提升，与通用、技能及属性增伤相加。关卡规定的受伤倍率在独立栏显示。</p>
 <p>危局强袭战使用 2026-11-23 的 Nanoka 中文快照，仅展示有效期内的期次。每个进行中的正式服或测试服期次各取一项轮转期望总伤害最高的增益。所有候选沿用同一组配装限制、Boss 区域层数和条件触发设置。条件勾选及区域层数代表整轮战斗处在该窗口。防御百分比作用于挽昼初始防御，队友固定防御另加。失衡易伤仅在失衡状态生效。主 C 按招式轴计算，队友自身输出可用各自的伤害系数估算。额外出招采用队友卡片中的预设次数。</p>
-<p>Boss 列表和弱点、抗性取自 <a href="https://zzz.gachabase.net/enemies/notorious-boss/beta?lang=chs">GachaBase 测试服首领页</a>，首领详情中的 DEF 也会随选择同步到敌方防御力。未提供 DEF 的条目暂用 953。页面将首领列表中的火弱点映射为 −20% 火抗，将火抗性映射为 +20% 火抗，防御力仍可手动修改。数据快照取自 <a href="https://zzz.gachabase.net/agents/1601/sunbringer/beta?lang=chs">挽昼</a>、<a href="https://zzz.gachabase.net/agents/1391/ju-fufu/beta?lang=chs">橘福福</a>、<a href="https://zzz.gachabase.net/agents/1661/robin/beta?lang=chs">知更鸟</a>、<a href="https://zzz.gachabase.net/w-engines/beta?lang=chs">音擎</a>及<a href="https://zzz.gachabase.net/drive-discs/beta?lang=chs">驱动盘</a>。页面使用本地快照计算。</p>`;
+<p>Boss 列表和弱点、抗性取自 <a href="https://zzz.gachabase.net/enemies/notorious-boss/beta?lang=chs">GachaBase 测试服首领页</a>，首领详情中的 DEF 也会随选择同步到敌方防御力。未提供 DEF 的条目暂用 953。页面将首领列表中的火弱点映射为 −20% 火抗，将火抗性映射为 +20% 火抗，防御力仍可手动修改。数据快照取自 <a href="https://zzz.gachabase.net/agents/1601/sunbringer/beta?lang=chs">挽昼</a>、<a href="https://zzz.gachabase.net/agents/1391/ju-fufu/beta?lang=chs">橘福福</a>、<a href="https://zzz.gachabase.net/agents/1661/robin/beta?lang=chs">知更鸟</a>、<a href="https://zzz.gachabase.net/w-engines/beta?lang=chs">音擎</a>及<a href="https://zzz.gachabase.net/drive-discs/beta?lang=chs">驱动盘</a>。挽昼招式数据已核对至 ${sunbringerRevision}。该版还调整了「曦生」的失衡倍率、「晦尽」的喧响回复及「晦尽（改）」的积蓄值。当前按填写次数计算伤害，失衡和资源循环由战斗条件与招式次数表示。</p>`;
 
 const recommendedBuffs=new Map();
 function regionName(id){
@@ -247,8 +299,8 @@ function rankAssaultBuffs(config){
   el('assaultSource').href='https://zzz.nanoka.cc/boss'+(selected?'/'+select.value:'');
 }
 function getConfig(){
-  const c={main};
-  for(const k of ['rollBudget','tripleRollLimit','pairRollLimit','maxRollsPerStat','w','f','r','wr','fr','rr','we','fe','re','stun','vuln','enemy','res','beat','customIgnore','customPen','customGeneral','customSharp','customFire','customCrit','customCritDmg','customDefPct','customFlatDef','customStun'])c[k]=Number(el(k).value);
+  const c={main,stun:Number(el('stun').value!=='0')};
+  for(const k of ['rollBudget','tripleRollLimit','pairRollLimit','maxRollsPerStat','w','f','r','wr','fr','rr','we','fe','re','vuln','enemy','res','customIgnore','customPen','customGeneral','customSharp','customFire','customCrit','customCritDmg','customDefPct','customFlatDef','customStun'])c[k]=Number(el(k).value);
   c.enemyWeakness=bossById.get(el('boss').value)?.weakness_ids??[];
   c.fchar=el('fchar').value;
   c.rchar=el('rchar').value;
@@ -280,8 +332,15 @@ function getConfig(){
     c[slot+'DamageCoefficient']=el(slot+'DamageCoefficient').valueAsNumber;
     c[slot+'ExtraRotation']=el(slot+'ExtraRotation').checked;
   }
-  for(const k of ['set','two','main4','main5','main6','first','markMode'])c[k]=el(k).value;
+  for(const k of ['set','two','main4','main5','main6'])c[k]=el(k).value;
   c.counts=activeSkills().map((s,i)=>s.automatic?0:Number(el('n'+i).value));
+  if(isSunbringer(c)){
+    c.sunAxis=el('sunAxis').value;
+    c.outsideCounts=skills.map((_,i)=>el('o'+i).valueAsNumber);
+    c.stunTotals=skills.map((_,i)=>sunTotalValue('tn',i));
+    c.outsideTotals=skills.map((_,i)=>sunTotalValue('to',i));
+    c.stun=1;
+  }else if(leadUsesCustomAxis())c.outsideCounts=activeSkills().map((s,i)=>s.automatic?0:el('o'+i).valueAsNumber);
   if(!usesSharp(c))for(const k of ['customAtkPct','customFlatAtk','customNormalCd'])c[k]=Number(el(k).value);
   if(usesRupture(c)){
     for(const k of ['customHpPct','customFlatHp','customSheerForce','customSheer'])c[k]=Number(el(k).value);
@@ -381,7 +440,7 @@ function variants(c){
   });
 }
 let revision=0, manualBaseline=null;
-const baselineVersion=()=>usesRupture({main})?5:3;
+const baselineVersion=()=>main==='sunbringer'?14:usesRupture({main})?6:4;
 const signatureOption=actor=>Number(actor.engines[0][0]);
 function baselineActorLabel(c,slot,actor){
   if(slot!=='w' && c[slot+'char']==='air')return actor.name;
@@ -508,7 +567,7 @@ function renderTeammateBuffs(c,sources){
       };
       const total=entries.reduce((sum,[,value])=>sum+value,0);
       const detail=entries.map(([source,value])=>source.slice(prefix.length)+(entries.length>1?' +'+format(value):'')).join('、');
-      const condition=group==='stunAlways'?'，非失衡也生效':group==='stun' && !c.stun?'，当前未失衡':'';
+      const condition=group==='stunAlways'?'，非失衡也生效':group==='stun'?(isSunbringer(c) || c.outsideCounts?'，仅在失衡招式生效':!c.stun?'，当前未失衡':''):'';
       lines.push('<li><b>'+label+' +'+format(total)+'</b>（'+detail+condition+'）</li>');
     }
     if(rupture && [...sources.teamAtk,...sources.teamAtkPct].some(([label])=>label.startsWith(prefix)))
@@ -544,7 +603,8 @@ function renderTeammateBuffs(c,sources){
     if(id==='sunna' && normal)lines.push('<li>攻击增益与帷幕按覆盖本轮计算。'+
       (expandedLead(c)?'':'猫的凝视可在补充招式单独填写。')+'</li>');
     if(id==='dialyn')lines.push('<li>好评达标后可让主 C 以终结技入场。额外次数在招式明细标出。</li>');
-    if(id==='norma')lines.push('<li>勾选追加连携时，按预热膛温满足两次触发条件计算。技术鸿沟的失衡持续时间延长与琉音同类效果不可叠加。</li>');
+    if(id==='norma')lines.push('<li>'+(isSunbringer(c)?'开启追加连携时，每套非失衡连招追加一次「以挽昼之名」，整轴追加四次。':'开启追加连携时，按预热膛温满足两次触发条件计算。')+
+      '技术鸿沟的失衡持续时间延长与琉音同类效果不可叠加。</li>');
     if(id==='zhao'){
       if(!rupture)lines.push('<li>涌泉及半糖雪兔的生命增益可提高命破代理人的贯穿力。</li>');
       lines.push(sources.general.some(([label])=>label==='照 · 凝聚力')
@@ -605,6 +665,7 @@ let renderedDiscBuild=null;
 function render(saveBaseline=false,tuneDiscs=false){
   const silver=main==='anby', ye=main==='yeShunguang', yi=main==='yixuan', billy=main==='starlightBilly';
   const sun=main==='sunbringer', normal=!usesSharp({main}), rupture=usesRupture({main});
+  const mixedAxis=leadUsesCustomAxis(), customAxis=savedCustomAxis();
   el('yeM6Replacements').disabled=!ye || Number(el('w').value)<6;
   const roster=activeSkills();
   const statTitle=rupture?'贯穿力':normal?'攻击力':'防御力';
@@ -619,6 +680,9 @@ function render(saveBaseline=false,tuneDiscs=false){
   el('snowbunnyOptions').hidden=!teammateSlots.some(slot=>el(slot+'d').value==='snowbunny');
   for(const slot of teammateSlots){
     const character=el(slot+'char').value, actor=teammateChoices[character];
+    const extraLabel=el(slot+'ExtraRotationLabel');
+    extraLabel.textContent=character==='dialyn'?'追加一次终结技及附招':character==='yuzuha'?'二影在未失衡时追加一次连携技':
+      sun?'每套非失衡连招追加一次「以挽昼之名」':'追加两次连携技';
     const selectedEngine=el(slot+'e').value;
     syncTeammateWeaponHint(slot,actor,Number(selectedEngine));
     const ranked=hasEngineRank(character,Number(selectedEngine));
@@ -646,7 +710,17 @@ function render(saveBaseline=false,tuneDiscs=false){
   const laurelStacks=el('lighterLaurelStacks');
   laurelStacks.disabled=!lighter || Number(el(lighter+'e').value)!==14116;
   laurelStacks.closest('label').hidden=laurelStacks.disabled;
-  const valid=[...document.querySelectorAll('input[type=number]:not([data-field]):enabled')].every(x=>x.value!=='' && x.checkValidity());
+  el('burstHeading').textContent=sun?'每套失衡次数':mixedAxis?'失衡次数':'次数';
+  el('outsideHeading').hidden=!mixedAxis;
+  for(const cell of el('rows').querySelectorAll('[data-outside-count]')){
+    cell.hidden=!mixedAxis;
+    const input=cell.querySelector('input');
+    if(input)input.disabled=!mixedAxis;
+  }
+  el('customAxisActions').hidden=!(sun || mixedAxis || customAxis);
+  const valid=[...document.querySelectorAll('input[type=number]:not([data-field]):enabled')].every(validNumber);
+  el('saveCustomSunAxis').disabled=!(sun || mixedAxis) || !valid;
+  el('loadCustomSunAxis').disabled=!customAxis;
   const c=valid?getConfig():null;
   let b=null;
   if(c){
@@ -665,14 +739,14 @@ function render(saveBaseline=false,tuneDiscs=false){
   el('refreshMultipliers').disabled=!b;
   if(!b){
     for(const id of ['leadBuffSummary','fBuffSummary','rBuffSummary'])el(id).textContent=valid?'当前无可行配装。':'请检查输入后查看增益。';
-    el('markModeCompare').replaceChildren();
     el('ultimateExample').textContent=valid?'当前配置无可行配装。':'请检查输入后查看算例。';
     revision++;
     el('total').textContent=valid?'无可行分配':'请检查输入';
-    for(const id of ['split','summaryStats','compare','reference','variantRows','best','sourceRows','coreRows','markSummary','multiplierRows','rollGainRows'])el(id).replaceChildren();
+    for(const id of ['split','summaryStats','sunPhaseShare','sunAxisSummary','compare','reference','variantRows','best','sourceRows','coreRows','markSummary','multiplierRows','rollGainRows'])el(id).replaceChildren();
     for(let i=0;i<roster.length;i++){
-      for(const prefix of ['m','d','stored','a','share'])el(prefix+i).textContent='—';
+      for(const prefix of ['m','d','share'])el(prefix+i).textContent='—';
       if(!roster[i].automatic)el('extraCast'+i).hidden=true;
+      if(sun)el('outsideExtra'+i).hidden=true;
     }
     if(valid){
       if(!tuneDiscs && !discLocked)el('discSearchStatus').textContent='当前主属性与词条限制下无可行分配。可尝试自动寻优，或调整锁定条数与上限。';
@@ -681,28 +755,41 @@ function render(saveBaseline=false,tuneDiscs=false){
     return;
   }
   rollInputs.forEach((input,i)=>{if(!discLocked && !rollLocks[i].checked)input.value=b.rolls[i];});
-  if(sun && c.w>=2){
-    const additive=c.markMode==='add';
-    const other=solve({...c,markMode:additive?'multiply':'add'},b);
-    const [mult,add]=additive?[other,b]:[b,other];
-    el('markModeCompare').textContent='固定当前驱动，加算相比乘算：烬灭 '+percentages(add.mark,mult.mark)[1]+'，整轮总伤害 '+percentages(add.score,mult.score)[1]+'。';
-  }else el('markModeCompare').textContent='两种算法从挽昼二影起生效。';
-  renderLeadBuffs(c,b);
+  const examplePhase=mixedAxis?Object.values(b.phaseResults).find(part=>part.rows.some(row=>row.ultimate && row.count))??Object.values(b.phaseResults)[0]:null;
+  const example=examplePhase?{...b,...examplePhase}:b;
+  const exampleConfig=examplePhase?{...c,stun:examplePhase.stun,
+    skillOverrides:c.skillOverrides.slice(examplePhase.stun?0:roster.length,examplePhase.stun?roster.length:2*roster.length)}:c;
+  renderLeadBuffs(exampleConfig,example);
   renderTeammateBuffs(c,b.buffSources);
-  if(rupture)renderRuptureExample(c,b);
-  else if(normal)renderAttackExample(c,b,elementNames[lead().element]);
+  if(rupture)renderRuptureExample(exampleConfig,example);
+  else if(normal)renderAttackExample(exampleConfig,example,elementNames[lead().element]);
   else if(sun)renderUltimateExample(c,b);
-  else renderClaretExample(c,b);
+  else renderClaretExample(exampleConfig,example);
+  if(examplePhase)el('ultimateExample').insertAdjacentHTML('afterbegin','<p class="comparison-note">算例阶段 · '+(examplePhase.stun?'失衡':'非失衡')+'</p>');
   renderRollGains(c,b);
   if(saveBaseline){
     const label=[baselineActorLabel(c,'w',lead()),...teammateSlots.map(slot=>
       baselineActorLabel(c,slot,teammateChoices[c[slot+'char']]))].join(' / ');
-    manualBaseline={version:baselineVersion(),score:b.score,description:'已固定 · '+label};
+    manualBaseline={version:baselineVersion(),score:b.score,description:'已固定 · '+label+(sun?' · '+sunbringerAxisLabels[c.sunAxis]:'')};
   }
   if(el('variants').selectedOptions[0]?.disabled)el('variants').value='w';
   el('total').textContent=fmt(b.score);
   const hasTeammateDamage=b.teamFactor!==1;
-  el('summaryTitle').textContent=(hasTeammateDamage?'全队':lead().name)+'单轮期望伤害';
+  el('summaryTitle').textContent=(hasTeammateDamage?'全队':lead().name)+(sun?' · '+sunbringerAxisLabels[c.sunAxis]:'单轮')+'期望伤害';
+  el('sunPhaseShare').hidden=!(sun || mixedAxis);
+  if(sun || mixedAxis){
+    const damage={stun:0,outside:0,fallback:0};
+    for(const row of b.rows)if(row.phase)damage[row.phase]+=row.direct+row.mark;
+    const nonStun=damage.outside+damage.fallback;
+    el('sunPhaseShare').innerHTML=[['失衡',damage.stun],['非失衡',nonStun]].map(([label,value])=>
+      `<span>${label}伤害 <b>${b.mainScore>0?pct(value/b.mainScore):'—'}</b> · ${fmt(value)}</span>`).join('')+
+      (hasTeammateDamage?'<span>按'+lead().name+'伤害统计</span>':'');
+    if(sun){
+      const phaseCycles=c.sunAxis==='three'?{stun:3,outside:4,fallback:1}:{stun:4,outside:4};
+      el('sunAxisSummary').textContent=Object.entries(phaseCycles).map(([phase,cycles])=>
+        `${sunbringerPhaseLabels[phase]} ×${cycles}：${fmt(damage[phase])}`).join('　/　');
+    }
+  }
   const aftershock= silver?b.rows.reduce((sum,row)=>sum+(row.aftershock?row.direct:0),0):0;
   const breakdown=!sun?(silver?'（追加攻击 '+fmt(aftershock)+'）':''):`（直伤 ${fmt(b.direct)} ＋ 烬灭 ${fmt(b.mark)}）`;
   const displayFactor=value=>value.toLocaleString('zh-CN',{maximumFractionDigits:6});
@@ -720,71 +807,125 @@ function render(saveBaseline=false,tuneDiscs=false){
   const topTwo=rankedRolls[0]+rankedRolls[1];
   el('best').innerHTML=line('有效副词条　'+b.rolls.reduce((sum,n)=>sum+n,0)+' / '+c.rollBudget,rollsText(b.rolls))+line('最多三种合计 / X',(topTwo+rankedRolls[2])+' / '+c.tripleRollLimit)+line('最多两种合计 / Y',topTwo+' / '+c.pairRollLimit)+line('单种最多 / Z',rankedRolls[0]+' / '+c.maxRollsPerStat)+(normal?'':line('副词条暴伤折合暴击率',pct(b.rolls[2]*discRoll.cd)+' × 0.35 = '+Number((b.rolls[2]*discRoll.cd*35).toFixed(2))+'%'))+line('初始'+statTitle+' ＋ 战斗加成',fmt(b.initial)+' ＋ '+fmt(b.combatStat-b.initial))+line('穿透率',pct(b.penRate))+(isMiyabi(c)?line('战斗异常精通 / 异常掌控',fmt(b.ap)+' / '+Number(b.mastery.toFixed(1))):'')+
     `<details open><summary>每盘主属性与有效副词条</summary>${balanced.map((rolls,i)=>line((i+1)+' 号 · '+mainLabels[b.mains[i]],rolls.reduce((sum,n)=>sum+n,0)+' 条｜'+rollsText(rolls))).join('')}</details>`;
-  const capped=b.rate>=critCap-1e-10?b:optimized({...c,requireFullCrit:true});
+  const capped=Object.values(b.phaseResults??{stun:b}).every(part=>part.rate>=critCap-1e-10)?b:optimized({...c,requireFullCrit:true});
   el('best').insertAdjacentHTML('beforeend','<h3 class="disc-title">同条件下的 '+pct(critCap)+' 暴击率对照</h3>'+
     (capped?line(discLocked?'当前锁定配装':'最高期望方案',pct(Math.min(critCap,b.rate))+' 暴击率 · '+fmt(b.score))+line('达到 '+pct(critCap)+' 的最优方案',pct(Math.min(critCap,capped.rate))+' 暴击率 · '+fmt(capped.score))+
       line('满暴方案词条',rollsText(capped.rolls))+line(discLocked?'满暴方案相对锁定配装':'满暴方案相对最高期望',percentages(capped.score,b.score)[1]):
       `<p>当前主属性在 ${c.rollBudget} 条预算内无法达到 ${pct(critCap)} 暴击率。</p>`));
   const groups={core:{label:'核心五招',direct:0,accrued:0},other:{label:'二影其余招式',direct:0,accrued:0},rupture:{label:'毁伤',direct:0,accrued:0}};
-  b.rows.forEach((r,i)=>{
+  const rotationRows=sun?roster.map(skill=>({name:skill.name,base:0,direct:0,accrued:0,attributedMark:0,display:{coefficient:(skill.base+(upgradeLevel(c.w)-1)*skill.step)/10000}})):
+    mixedAxis?roster.map((_,i)=>{
+      const stun=b.phaseResults.stun?.rows[i], outside=b.phaseResults.outside?.rows[i];
+      return {...(stun??outside),base:(stun?.base??0)+(outside?.base??0),direct:(stun?.direct??0)+(outside?.direct??0),
+        phaseRows:[stun,outside]};
+    }):b.rows;
+  if(sun)for(const row of b.rows){
+    if(row.weaponProc){groups.other.direct+=row.direct;continue;}
+    const total=rotationRows[row.skillIndex];
+    for(const key of ['base','direct','accrued','attributedMark'])total[key]+=row[key];
+    total.source=row.source;
+    const baseCasts=row.count-(row.extraCast?.count??0);
+    if(row.phase==='stun'){
+      total.stunCasts=baseCasts;
+      total.extraCast=row.extraCast;
+    }else{
+      total.outsideCasts=(total.outsideCasts??0)+baseCasts;
+      if(row.phase==='outside')total.outsideExtra=row.extraCast;
+    }
+  }
+  const extraText=extra=>'+'+extra.count+' '+(extra.sources??[extra.id]).map(id=>extraCastLabels[id]).join('＋');
+  function showCount(input,extra,row,skill){
+    if(skill.automatic){input.value=row?.count??0;return;}
+    input.disabled=row?.available===false;
+    input.title=input.disabled?'当前配置未满足触发条件':'';
+    extra.hidden=!row?.extraCast && !row?.extraM6;
+    if(row?.extraCast)extra.textContent=extraText(row.extraCast)+' · 共 '+row.count;
+    else if(row?.extraM6)extra.textContent='+1 六影调息 · 共 '+row.count;
+  }
+  rotationRows.forEach((r,i)=>{
     if(r.weaponProc){
       groups.other.direct+=r.direct;
       return;
     }
     el('skillName'+i).textContent=r.name+(r.element==='physical'?'（物理伤害）':'');
     const count=el('n'+i);
-    if(roster[i].automatic){
+    const skill=roster[i];
+    if(mixedAxis){
+      const [stun,outside]=r.phaseRows;
+      showCount(count,el('extraCast'+i),stun,skill);
+      showCount(el('o'+i),el('outsideExtra'+i),outside,skill);
+      if(!skill.automatic){
+        const unit=skill.type==='triple'?'手动组数':'次数';
+        count.setAttribute('aria-label',r.name+'失衡'+unit);
+        el('o'+i).setAttribute('aria-label',r.name+'非失衡'+unit);
+      }
+    }else if(skill.automatic){
       count.value=r.count;
       count.title=main==='miyabi'?(String(roster[i].id).startsWith('m6Slash')?'按霜月的蓄力段数和六影开关计算':'按南宫羽队友设置与失衡条件计算'):main==='claret'?'六影每次连携技或终结技自动追加一次':yi?'根据符法千重次数与当前影画自动计算':
         main==='roxy'?(roster[i].id===1621023?'每次小心风寒滑行自动衔接一次风炮':'按巨型风旋次数、影画与余响设置计算'):
         main==='jufufu'?'六影每次威势旋转自动追加三颗爆米花':
         Object.hasOwn(classicLeads,main)?'按前置招式次数与当前条件自动计算':'根据三连组数与当前影画、潜能自动计算';
     }else{
-      count.setAttribute('aria-label',r.name+(roster[i].type==='triple'?'手动组数':'次数'));
-      count.disabled=r.available===false;
-      count.title=count.disabled?'当前配置未满足触发条件':'';
       const extra=el('extraCast'+i);
-      extra.hidden=!r.extraCast && !r.extraM6;
-      if(r.extraCast)extra.textContent='+'+r.extraCast.count+' '+(r.extraCast.sources??[r.extraCast.id]).map(id=>teammateRotationLabels[id]).join('＋')+' · 共 '+r.count;
-      else if(r.extraM6)extra.textContent='+1 六影调息 · 共 '+r.count;
+      if(!sun){
+        count.setAttribute('aria-label',r.name+(skill.type==='triple'?'手动组数':'次数'));
+        showCount(count,extra,r,skill);
+      }else{
+        extra.hidden=!r.extraCast;
+        if(r.extraCast)extra.textContent='整轴 '+extraText(r.extraCast);
+      }
     }
-    el('m'+i).textContent=pct(r.display.coefficient)+' / '+pct(r.base);
+    if(sun){
+      el('tn'+i).placeholder=r.stunCasts??0;
+      el('to'+i).placeholder=r.outsideCasts??0;
+      const outside=el('outsideExtra'+i);
+      outside.hidden=!r.outsideExtra;
+      if(r.outsideExtra)outside.textContent='整轴 '+extraText(r.outsideExtra);
+    }
+    const coefficients=r.phaseRows?.filter(row=>row?.count).map(row=>pct(row.display.coefficient));
+    const single=coefficients?.length?[...new Set(coefficients)].join(' / '):pct(r.display.coefficient);
+    el('m'+i).textContent=single+' ／ '+pct(r.base);
     el('d'+i).textContent=fmt(r.direct);
-    el('stored'+i).textContent=r.accrued?fmt(r.accrued)+' · '+pct(r.accrued/r.direct):'—';
-    el('a'+i).textContent=r.mark?fmt(r.mark):'—';
-    el('share'+i).textContent=b.score>0?(100*(r.direct+r.mark)/b.score).toFixed(2)+'%':'—';
-    groups[r.source].direct+=r.direct;
-    groups[r.source].accrued+=r.accrued;
+    el('share'+i).textContent=b.score>0?(100*(r.direct+r.attributedMark)/b.score).toFixed(2)+'%':'—';
+    if(r.source){
+      groups[r.source].direct+=r.direct;
+      groups[r.source].accrued+=r.accrued;
+    }
   });
+  const rowName=row=>row.phase?(sun?sunbringerPhaseLabels[row.phase]:row.phase==='stun'?'失衡':'非失衡')+' · '+row.name:row.name;
   el('sourceRows').innerHTML=Object.values(groups).map(g=>
     `<tr><td>${g.label}</td><td>${fmt(g.direct)}</td><td>${b.direct?pct(g.direct/b.direct):'—'}</td><td>${fmt(g.accrued)}</td></tr>`).join('');
   el('coreRows').innerHTML=b.rows.filter(r=>r.source==='core').map(r=>
-    `<tr><td>${r.name}</td><td>${pct(r.mult)}</td><td>${r.count}</td><td>${fmt(r.direct)}</td><td>${fmt(r.accrued)}</td></tr>`).join('');
+    `<tr><td>${rowName(r)}</td><td>${pct(r.mult)}</td><td>${r.count}</td><td>${fmt(r.direct)}</td><td>${fmt(r.accrued)}</td></tr>`).join('');
   el('multiplierRows').innerHTML=b.rows.map((row,i)=>{
+    const overrideIndex=row.overrideIndex??i, name=rowName(row);
     const cells=activeMultiplierFields().map(field=>{
       if(field==='sheer' && !row.display.sheerDamage || field==='anomaly' && !row.trueAnomaly || field==='anomalyBonus' && !row.anomalyTagged)return '<td>—</td>';
       if(row.weaponProc)return `<td>${displayFactor(100*row.display[field])}%</td>`;
-      const edited=Object.hasOwn(overrides[i],field);
-      const value=edited?Number((100*overrides[i][field]).toPrecision(14)):Number((100*row.display[field]).toFixed(2));
-      return `<td><input data-field="${field}" data-skill-row="${i}" class="${edited?'overridden':''}" aria-label="${row.name} ${field}" type="number" step="any" value="${value}"></td>`;
+      const edited=Object.hasOwn(overrides[overrideIndex],field);
+      const value=edited?Number((100*overrides[overrideIndex][field]).toPrecision(14)):Number((100*row.display[field]).toFixed(2));
+      return `<td><input data-field="${field}" data-skill-row="${overrideIndex}" class="${edited?'overridden':''}" aria-label="${name} ${field}" type="number" step="any" value="${value}"></td>`;
     });
-    return '<tr><td>'+row.name+'</td>'+cells.join('')+'</tr>';
+    return '<tr><td>'+name+(row.phase?' ×'+row.count:'')+'</td>'+cells.join('')+'</tr>';
   }).join('');
   if(silver){
-    const {manual,m1,m2,groups}=anbyCircuit({...c,counts:b.counts});
+    const circuits=Object.values(b.phaseResults??{stun:b}).map(part=>anbyCircuit({...c,counts:part.counts}));
+    const [manual,m1,m2,groups]=['manual','m1','m2','groups'].map(key=>circuits.reduce((sum,part)=>sum+part[key],0));
     el('markSummary').textContent=`三连组数 ${groups} 组 · 手动 ${manual} ＋ 一影强化特殊技 ${m1} ＋ 二影终结技 ${m2}。苍光的输入框只填手动组数。白雷、雷殛、苍光·临界和六影跟随组数自动结算。`;
   }else if(yi){
     el('markSummary').textContent='凝云术和墨烬影消各计一行。符法千重后可接玄墨极阵与青溟震击。独立于默认轴获得的术法值、玄墨值和落雷可按实际触发调整。';
   }else if(billy){
     el('markSummary').textContent='动力压制填实际命中数，其余每行填该招式的发动次数。二影涡轮暴伤与六影额外倍率按本行次数加权平均。六影层数按表格顺序获得和消耗。';
   }else if(ye){
-    const replacements=yeReplacements(c);
+    const returnIndex=yeSkills.findIndex(skill=>skill.type==='return');
+    const replacements=mixedAxis?Object.values(b.phaseResults).reduce((sum,part)=>sum+part.counts[returnIndex]-part.rows[returnIndex].count,0):yeReplacements(c);
     el('markSummary').textContent='飞光按斩击段数填写。标注明心境的招式及开幕攻击按帷幕易伤结算。'+
       (replacements?' 六影把 '+replacements+' 次归尘计为斩妄开天。':'');
   }else if(expandedLeads[main])el('markSummary').textContent=expandedRotationNote[main];
-  else el('markSummary').textContent=normal?'次数按发动次数填写。赤色之刃、猫猫爪刺五段的重复斩击已计入单次倍率。超凶爪印与猫的凝视可按实际触发次数单独填写。':
-    '从上到下结算。伤害占比包含该招式的直伤和引爆结算的烬灭。最后一次引爆后新增的烬痕只计积攒。纯闪避、切换主控和招架支援的直伤为 0。';
-  if(b.rows.some(row=>row.extraCast))el('markSummary').append(' 输入框填写基础次数，旁边的队友次数自动叠加。');
+  else if(sun)el('markSummary').textContent='首套非失衡的聚锋、长暗终焉和永昼之炬各比每套少 1 次。填写总次数（可填 0）覆盖每套次数，清空后恢复。灰色数字为基础合计，自动追加另计。三失衡轴末套爆发默认用一次永昼之炬收尾，计入总非失衡。伤害占比将已引爆的烬灭归到积攒烬痕的招式。';
+  else el('markSummary').textContent='次数按发动次数填写。赤色之刃、猫猫爪刺五段的重复斩击已计入单次倍率。超凶爪印与猫的凝视可按实际触发次数单独填写。';
+  if(mixedAxis)el('markSummary').append(' 两列填写各阶段的总次数，乘区可分阶段调整。');
+  if(b.rows.some(row=>row.extraCast))el('markSummary').append(' 输入框填写基础次数，旁边标出的追加次数会自动计入。');
   const weaponProc=b.rows.find(row=>row.weaponProc);
   if(weaponProc)el('markSummary').append(' '+weaponProc.name+' '+weaponProc.count+' 次，共 '+fmt(weaponProc.direct)+'。');
   if(hasTeammateDamage)el('markSummary').append(' 伤害占比以全队总伤为分母。');
@@ -838,7 +979,6 @@ function syncTeammate(key){
   extraRotation.closest('label').hidden=extraRotation.disabled;
   extraRotation.checked=extraRotation.defaultChecked;
   restoreControl(extraRotation,build.extraRotation);
-  el(key+'ExtraRotationLabel').textContent=id==='dialyn'?'追加一次终结技及附招':id==='yuzuha'?'二影在未失衡时追加一次连携技':'追加两次连携技';
 }
 function syncTeamControls(){
   const config={fchar:el('fchar').value,rchar:el('rchar').value};
@@ -854,7 +994,8 @@ function syncTeamControls(){
   if(cissiaSlot && el('cissiaRegenLabel').parentElement!==el(cissiaSlot+'Fields'))
     el(cissiaSlot+'Fields').append(el('cissiaRegenLabel'));
   el('rinaBasePen').disabled=el('rinaControls').hidden;
-  el('beat').disabled=!teammateSlot(config,'robin');
+  el('robinBeatRule').hidden=!teammateSlot(config,'robin');
+  syncSunAxis();
 }
 const isCannonSelected=(id,engine)=>engine===kaboomEngine || engine===13115 || id==='lucy' && engine===1;
 function syncNangongOptions(){
@@ -921,14 +1062,15 @@ setupWeaponPicker(id=>id==='we'?lead():teammateChoices[el(id[0]+'char').value]);
 function rememberTeammate(slot){
   const character=el(slot+'char').dataset.character;
   if(!character || character==='air')return;
+  const saved=teammateBuilds[character];
   const engine=el(slot+'e').value;
-  const engineRanks={...teammateBuilds[character]?.engineRanks};
+  const engineRanks={...saved?.engineRanks};
   if(hasEngineRank(character,Number(engine)))engineRanks[engine]=el(slot+'r').value;
   const coefficient=el(slot+'DamageCoefficient');
   teammateBuilds[character]={
     shadow:el(slot).value,engine,engineRanks,driveMode:el(slot+'d').value,mountainFull:el(slot+'MountainFull').checked,
-    damageCoefficient:coefficient.validity.valid?coefficient.value:teammateBuilds[character]?.damageCoefficient,
-    extraRotation:el(slot+'ExtraRotation').checked
+    damageCoefficient:coefficient.validity.valid?coefficient.value:saved?.damageCoefficient,
+    extraRotation:el(slot+'ExtraRotation').checked,sunAxis:saved?.sunAxis,customSunRotation:saved?.customSunRotation
   };
 }
 function restoreTeammateEngineRank(slot){
@@ -936,12 +1078,68 @@ function restoreTeammateEngineRank(slot){
   el(slot+'r').value=hasEngineRank(character,engine)?savedEngineRank(character,engine):1;
 }
 el('reset').onclick=()=>{
-  activeSkills().forEach((s,i)=>{if(!s.automatic)el('n'+i).value=s.defaultCount??0;});
+  activeSkills().forEach((s,i)=>{
+    if(main==='sunbringer')restoreSunCounts(i,s);
+    else if(!s.automatic){
+      el('n'+i).value=defaultBurstCount(s);
+      el('o'+i).value=0;
+    }
+  });
+  el('customSunAxisStatus').textContent='';
   render();
+};
+function openRotationDetails(){
+  const details=el('rotationDetails');
+  details.open=true;
+  details.querySelector('summary').focus({preventScroll:true});
+  details.scrollIntoView({block:'start'});
+}
+el('editSunAxis').onclick=openRotationDetails;
+el('editLeadAxis').onclick=()=>{
+  el('stun').value='mixed';
+  render();
+  openRotationDetails();
+};
+el('saveCustomSunAxis').onclick=()=>{
+  const sun=main==='sunbringer', owner=sun?sunAxisOwner():main;
+  const profiles=sun?teammateBuilds:leadProfiles, previous=profiles[owner];
+  const rotation=Object.fromEntries(activeSkills().flatMap((skill,i)=>sun?[[skill.name,sunCountValues(i)]]:
+    skill.automatic?[]:[[skill.name,{count:el('n'+i).value,outsideCount:el('o'+i).value}]]));
+  profiles[owner]=sun?{...previous,customSunRotation:{axis:el('sunAxis').value,rotation}}:{...previous,customRotation:{rotation}};
+  if(!saveSettings()){
+    profiles[owner]=previous;
+    el('customSunAxisStatus').textContent='保存失败，请检查输入或浏览器存储设置。';
+    return;
+  }
+  el('loadCustomSunAxis').disabled=false;
+  el('customSunAxisStatus').textContent=sun?'已保存当前队友的自定义轴。':'已保存'+lead().name+'的自定义轴。';
+};
+el('loadCustomSunAxis').onclick=()=>{
+  const custom=savedCustomAxis();
+  if(!custom)return;
+  if(main==='sunbringer'){
+    if(Object.hasOwn(sunbringerAxisLabels,custom.axis))el('sunAxis').value=teammateBuilds[sunAxisOwner()].sunAxis=custom.axis;
+    skills.forEach((skill,i)=>restoreSunCounts(i,skill,custom.rotation?.[skill.name]));
+  }else{
+    el('stun').value='mixed';
+    activeSkills().forEach((skill,i)=>{
+      if(skill.automatic)return;
+      const row=custom.rotation?.[skill.name];
+      restoreControl(el('n'+i),row?.count??String(defaultBurstCount(skill)));
+      restoreControl(el('o'+i),row?.outsideCount??'0');
+    });
+  }
+  render();
+  el('customSunAxisStatus').textContent='已载入自定义轴。';
 };
 document.addEventListener('change',event=>{
   const input=event.target;
   if(['appTheme','backgroundOpacity','weaponSearch','agentSearch'].includes(input.id))return;
+  if(input.id==='sunAxis'){
+    const id=sunAxisOwner();
+    teammateBuilds[id]={...teammateBuilds[id],sunAxis:input.value};
+  }
+  if(input.hasAttribute('data-total-casts'))syncTotalCount(input);
   const weaponSlot=['w',...teammateSlots].find(slot=>input.id===slot+'e');
   if(weaponSlot)applyWeaponChange(weaponSlot);
   if(input.id==='wr')(leadWeaponRanks[main]??={})[el('we').value]=input.value;
@@ -951,6 +1149,7 @@ document.addEventListener('change',event=>{
     syncBoss();
     restoreLeadProfile(leadProfiles[main]);
     syncTeamControls();
+    el('customSunAxisStatus').textContent='';
   }
   const slot=teammateSlots.find(key=>input.id===key+'char');
   const changedTeammate=Boolean(slot && input.value!==input.dataset.character);
@@ -1024,7 +1223,7 @@ el('toggleDiscLock').onclick=()=>{
   render();
 };
 el('refreshMultipliers').onclick=()=>{
-  overrides=activeSkills().map(()=>({}));
+  overrides=freshOverrides();
   solved.clear();
   render();
   el('multiplierStatus').textContent='已按当前配置刷新。';
@@ -1038,17 +1237,18 @@ el('recalculate').onclick=()=>{
 const settingsKey='sunbringer-calculator.settings.v1';
 const teamFields=new Set(teammateSlots.flatMap(slot=>['char','','e','r','d','MountainFull','DamageCoefficient','ExtraRotation'].map(key=>slot+key)));
 const settingsControls=Array.from(document.querySelectorAll('select[id],input[id]'))
-  .filter(control=>!teamFields.has(control.id) && !['mainAgent','appTheme','backgroundOpacity','weaponSearch','agentSearch'].includes(control.id));
+  .filter(control=>!teamFields.has(control.id) && !['mainAgent','sunAxis','appTheme','backgroundOpacity','weaponSearch','agentSearch'].includes(control.id));
 const leadProfiles={};
 const discLimitPreset=2;
 const previousDiscLimits=['45','45','30','15'];
 const miyabiRotationPreset=3;
+const sunbringerRotationPreset=3;
 const previousMiyabiCounts={
   1:{1091015:1,1091018:1,1091029:2,1091009:1,1091011:1,1091005:1,shatter:2,frostburn:2,frostDisorder:1},
   2:{1091018:1,1091029:3,frostburn:3,frostDisorder:3}
 };
 const weaponConditionIds=Object.values(leadWeaponConditions).map(([id])=>id);
-const leadFields=new Set(['w','we','wr','leadWeaponStacks',...weaponConditionIds,'set','two','main4','main5','main6','res','physicalRes','rollBudget','tripleRollLimit','pairRollLimit','maxRollsPerStat',
+const leadFields=new Set(['w','we','wr','stun','leadWeaponStacks',...weaponConditionIds,'set','two','main4','main5','main6','res','physicalRes','rollBudget','tripleRollLimit','pairRollLimit','maxRollsPerStat',
   'lockDiscSets','lockTwo','lockMain4','lockMain5','lockMain6','lockEntireBuild','customFire','customCritDmg','customDefPct','customFlatDef','customSharp',
   ...Object.keys(leadDiscStackRules).map(key=>key+'Stacks'),
   ...rollInputs.map(x=>x.id),...rollLocks.map(x=>x.id),
@@ -1068,6 +1268,10 @@ function configureLead(id){
     }
   }
   el('mainAgent').value=id;
+  el('targetStateLabel').hidden=id==='sunbringer';
+  el('stun').disabled=id==='sunbringer';
+  el('sunAxis').disabled=id!=='sunbringer';
+  el('burstHeading').textContent=id==='sunbringer'?'每套失衡次数':'次数';
   syncAgentCard(el('mainAgent'),actor);
   el('leadPotentialSettings').hidden=id!=='nekomata' && id!=='anby';
   for(const slot of teammateSlots)el(slot+'BuffTitle').textContent='对'+actor.name+'的增益';
@@ -1133,7 +1337,7 @@ function restoreControl(control,value){
     }else{
       const original=control.value;
       control.value=value;
-      if(!Number.isFinite(control.valueAsNumber) || !control.validity.valid)control.value=original;
+      if(!validNumber(control))control.value=original;
     }
   }
 }
@@ -1147,8 +1351,17 @@ function saveSettings(){
   if(teammateSlots.some(slot=>!el(slot+'DamageCoefficient').checkValidity()))return;
   for(const [i,skill] of activeSkills().entries()){
     const count=el('n'+i);
-    if(!skill.automatic && (!Number.isFinite(count.valueAsNumber)||!count.validity.valid))return;
-    rotation[skill.name]={count:skill.automatic?undefined:count.value,overrides:overrides[i]};
+    if(main==='sunbringer'){
+      const inputs=Object.values(sunCountInputs).map(prefix=>el(prefix+i));
+      if(inputs.some(input=>!input.disabled && !validNumber(input)))return;
+      rotation[skill.name]={...sunCountValues(i),overrides:overrides[i],outsideOverrides:overrides[skills.length+i],fallbackOverrides:overrides[2*skills.length+i]};
+    }else{
+      const outside=el('o'+i);
+      if(!skill.automatic && (!validNumber(count) || !outside.disabled && !validNumber(outside)))return;
+      rotation[skill.name]={count:skill.automatic?undefined:count.value,overrides:overrides[i],
+        outsideCount:skill.automatic?undefined:validNumber(outside)?outside.value:leadProfiles[main]?.rotation?.[skill.name]?.outsideCount,
+        outsideOverrides:overrides[activeSkills().length+i]};
+    }
   }
   const weaponId=el('we').value;
   const weaponStacks={...leadProfiles[main]?.weaponStacks};
@@ -1159,16 +1372,18 @@ function saveSettings(){
   if(weapon && activeConditions.length)weaponConditions[weapon.id]=Object.fromEntries(activeConditions.map(id=>[id,fields[id]]));
   (leadWeaponRanks[main]??={})[weaponId]=el('wr').value;
   leadProfiles[main]={weaponStacks,weaponConditions,fields:Object.fromEntries(Object.entries(fields).filter(([id])=>leadFields.has(id))),
-    rotation,manualBaseline,boss:fields.boss,discLimitPreset,
-    ...(main==='miyabi'?{rotationPreset:miyabiRotationPreset}:{})};
+    rotation,manualBaseline,boss:fields.boss,discLimitPreset,customRotation:leadProfiles[main]?.customRotation,
+    ...(main==='miyabi'?{rotationPreset:miyabiRotationPreset}:main==='sunbringer'?{rotationPreset:sunbringerRotationPreset}:{})};
   for(const slot of teammateSlots){
     fields[slot+'char']=el(slot+'char').value;
     rememberTeammate(slot);
   }
   try{
     localStorage.setItem(settingsKey,JSON.stringify({fields,teammateBuilds,main,leadProfiles,leadWeaponRanks}));
+    return true;
   }catch{
     el('storageWarning').hidden=false;
+    return false;
   }
 }
 function restoreLeadProfile(profile){
@@ -1194,7 +1409,34 @@ function restoreLeadProfile(profile){
     profile?.rotation?.[skill.name]?.count===String(previousCounts[skill.id]??0));
   activeSkills().forEach((skill,i)=>{
     const row=profile?.rotation?.[skill.name];
-    if(!skill.automatic && !updateMiyabiPreset)restoreControl(el('n'+i),row?.count);
+    if(main==='sunbringer'){
+      if(row?.outsideCount===undefined)return;
+      const restored={...row};
+      if(profile.rotationPreset===undefined && (skill.name===sunbringerFocus || skill.name===sunbringerTorch) &&
+        row.outsideCount==='0' && !row.outsideTotal)delete restored.outsideCount;
+      if((profile.rotationPreset??0)<2){
+        if(skill.name===sunbringerDawn && row.count==='0' && !row.stunTotal)delete restored.count;
+        if(skill.name===sunbringerLighthouse && row.outsideCount==='0' && !row.outsideTotal){
+          restored.outsideTotal=defaultOutsideTotal(skill);
+        }
+      }
+      if((profile.rotationPreset??0)<3 && skill.name===sunbringerAssist && row.outsideCount==='3' && !row.outsideTotal){
+        delete restored.outsideCount;
+      }
+      restoreSunCounts(i,skill,restored);
+      for(const field of activeMultiplierFields()){
+        if(Number.isFinite(row.outsideOverrides?.[field]))overrides[skills.length+i][field]=row.outsideOverrides[field];
+        if(Number.isFinite(row.fallbackOverrides?.[field]))overrides[2*skills.length+i][field]=row.fallbackOverrides[field];
+      }
+    }else{
+      if(!skill.automatic){
+        if(!updateMiyabiPreset)restoreControl(el('n'+i),row?.count);
+        restoreControl(el('o'+i),row?.outsideCount);
+      }
+      for(const field of activeMultiplierFields()){
+        if(Number.isFinite(row?.outsideOverrides?.[field]))overrides[activeSkills().length+i][field]=row.outsideOverrides[field];
+      }
+    }
     for(const field of activeMultiplierFields()){
       const value=row?.overrides?.[field];
       if(Number.isFinite(value))overrides[i][field]=value;
@@ -1202,7 +1444,10 @@ function restoreLeadProfile(profile){
   });
   const baseline=profile?.manualBaseline;
   // Saved baselines contain only the previous score, so a formula change invalidates them.
-  if(baseline?.version===baselineVersion() && Number.isFinite(baseline.score) && typeof baseline.description==='string')manualBaseline=baseline;
+  if(Number.isFinite(baseline?.score) && typeof baseline.description==='string'){
+    const previousFourStun=main==='sunbringer' && baseline.version===13 && baseline.description.endsWith(' · '+sunbringerAxisLabels.four);
+    if(baseline.version===baselineVersion() || previousFourStun)manualBaseline={...baseline,version:baselineVersion()};
+  }
 }
 function restoreSettings(){
   let saved;
@@ -1250,9 +1495,11 @@ function restoreSettings(){
     restoreControl(control,fields[control.id]);
   }
   restoreLeadProfile(leadProfiles[main]);
+  if(main!=='sunbringer' && !leadProfiles[main]?.fields?.stun && fields.stun==='0')el('stun').value='0';
 }
 // A valid numeric edit may still have focus when the user closes the tab.
 document.addEventListener('input',({target})=>{
+  if(target.hasAttribute('data-total-casts'))syncTotalCount(target);
   if(target.type!=='number' || !target.validity.valid)return;
   if(target.dataset.field){
     const row=overrides[Number(target.dataset.skillRow)];

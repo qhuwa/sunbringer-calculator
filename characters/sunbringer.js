@@ -1,3 +1,5 @@
+// GachaBase beta v3.5.0, Rev. 20863416. Damage coefficients are in 1/10000 units.
+const sunbringerRevision = 'v3.5.0 · Rev. 20863416';
 const skills = [
   {
     "name": "毁伤",
@@ -18,9 +20,15 @@ const skills = [
     "defaultCount": 1
   },
   {
+    "name": "强化特殊技：焚夜·曦生",
+    "base": 70190,
+    "step": 6390,
+    "defaultCount": 0
+  },
+  {
     "name": "强化特殊技：焚夜·曦生（改）",
-    "base": 71160,
-    "step": 6470,
+    "base": 76230,
+    "step": 6930,
     "defaultCount": 1
   },
   {
@@ -31,8 +39,8 @@ const skills = [
   },
   {
     "name": "强化特殊技：燃灯·晦尽（改）",
-    "base": 76230,
-    "step": 6930,
+    "base": 71160,
+    "step": 6470,
     "defaultCount": 1
   },
   {
@@ -132,12 +140,6 @@ const skills = [
     "defaultCount": 0
   },
   {
-    "name": "强化特殊技：焚夜·曦生",
-    "base": 70190,
-    "step": 6390,
-    "defaultCount": 0
-  },
-  {
     "name": "特殊技：燃灯",
     "base": 5560,
     "step": 510,
@@ -234,4 +236,20 @@ const skills = [
     "defaultCount": 0
   }
 ];
+const sunbringerAxisLabels={four:'四失衡轴',three:'三失衡轴'};
+const sunbringerPhaseLabels={stun:'失衡连招',outside:'非失衡连招',fallback:'非失衡爆发'};
+const sunbringerFocus='普通攻击：执旌·聚锋';
+const sunbringerTorch='强化特殊技：燃灯·永昼之炬';
+const sunbringerDawn='强化特殊技：焚夜·曦生';
+const sunbringerAssist='支援突击：不灭热忱';
+const sunbringerLighthouse='支援突击：灯塔，立于苍穹';
+const sunbringerM1OutsideSkills=[sunbringerFocus,sunbringerDawn,sunbringerTorch];
+const sunbringerFirstOutsideReduction=new Set([sunbringerFocus,sunbringerTorch,'强化特殊技：焚夜·长暗终焉']);
+const sunbringerPhaseDefaults={
+  stun:{'毁伤':3,[sunbringerFocus]:1,'强化特殊技：焚夜·长暗终焉':1,[sunbringerDawn]:1,'连携技：「以挽昼之名」':1,
+    '连携技：「筑万众之梦」':1,'终结技：「此行，共赴前路」':1,'终结技：「此愿，重塑万象」':1},
+  outside:{[sunbringerAssist]:2,'反制支援：希望堡垒':0,[sunbringerLighthouse]:0,[sunbringerDawn]:1,[sunbringerFocus]:1,
+    '强化特殊技：焚夜·长暗终焉':1,[sunbringerTorch]:1}
+};
+const sunbringerOutsideTotalDefaults={'反制支援：希望堡垒':1,[sunbringerLighthouse]:1};
 const portraits = ["https://i.gachabase.net/BpbgbWSIJnhNutGIWAC8UGDxLIAG8sWc4Tymho2PF0E/q:50/f:webp/plain/zzz/assets/bd3575aca33e7935e3631b50b2781435.png", "https://i.gachabase.net/U2Sg6BM_ebEXQqP98ihbfbLCSRXrBAygsNKvZAuWxac/q:50/f:webp/plain/zzz/assets/eaffd2b3bc19122ccdf10c4bf516a288.png", "https://i.gachabase.net/Kqtwopikv_PF_ha9aITgx5K2mNhneMBRCU6wACKu6mA/q:50/f:webp/plain/zzz/assets/0cbeab1bc0949f02bcbeac87635c4fca.png"];
