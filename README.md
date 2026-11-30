@@ -12,6 +12,18 @@
 2. 在队伍配置下方选「失衡次数」，然后在「战斗条件」选 Boss 和关卡增益。
 3. 打开「招式明细」核对出招次数，再到页首读总伤害和基线差距。
 
+## 自动更新
+
+在 Windows 上，把 `update.ps1` 放在 `index.html` 所在目录，在该目录打开 PowerShell 并运行以下命令。脚本会检查 GitHub 上最新的正式版，更新完成后刷新网页即可。用源码 ZIP 安装的旧版本可以先单独下载脚本。 [下载 update.ps1](https://raw.githubusercontent.com/qhuwa/sunbringer-calculator/main/update.ps1)
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\update.ps1
+```
+
+- 命令末尾加 `-CheckOnly` 只查询最新正式版。更新会保留网页路径，浏览器里已有的队伍、配装和技能轴可继续使用。
+- ZIP 安装版会在原目录替换程序文件。Git 工作副本会通过快进方式更新。已有本地改动时，请先提交或用 `git stash` 保存改动。
+- GitHub 连接超时或失败时，脚本会从公开列表筛选 HTTP CONNECT 或 SOCKS5 代理，并校验 GitHub 的 TLS 证书。命令末尾加 `-NoPublicProxy` 可关闭代理回退。 [ProxyScrape](https://github.com/proxyscrape/free-proxy-list) · [Proxifly](https://github.com/proxifly/free-proxy-list)
+
 ## 队伍配置
 
 - **选择代理人和音擎。** 点头像或旁边的选择按钮，可按名称或职业搜索代理人。两名队友可交换位置，选「空气」可留空。点音擎图片或名称，可用名称、职业或编号搜索。设置意象影画和音擎星级，切回同一个音擎时会恢复它的星级。音擎面板属性按满级计，适用的被动及其触发条件显示在卡片中。
